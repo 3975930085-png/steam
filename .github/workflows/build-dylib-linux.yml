@@ -1,0 +1,35 @@
+name: build-dfmprobe-dylib-linux
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'plainprobe/**'
+      - '.github/workflows/build-dylib-linux.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and lld
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld
+      - name: Fetch Theos iOS SDK
+        run: |
+          git clone --depth 1 https://github.com/theos/sdks.git /opt/theos-sdks
+      - name: Build DFMProbe.dylib
+        run: |
+          set -euo pipefail
+          SDK="$(find /opt/theos-sdks -maxdepth 1 -name 'iPhoneOS*.sdk' | sort -V | tail -1)"
+          echo "SDK=$SDK"
+          command -v ld64.lld || sudo ln -s "$(ls /usr/lib/llvm-*/bin/ld64.lld | head -1)" /usr/local/bin/ld64.lld
+          mkdir -p plainprobe/out
+          clang -target arm64-apple-ios14.0 -isysroot "$SDK" \
+            -dynamiclib -fobjc-arc -O2 -fuse-ld=lld \
+            -framework Foundation \
+            -o plainprobe/out/DFMProbe.dylib plainprobe/DFMProbe.m
+          file plainprobe/out/DFMProbe.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DFMProbe-dylib
+          path: plainprobe/out/DFMProbe.dylib
