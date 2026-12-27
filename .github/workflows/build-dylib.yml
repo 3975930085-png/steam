@@ -1,0 +1,26 @@
+name: build-dfmprobe-dylib
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'plainprobe/**'
+      - '.github/workflows/build-dylib.yml'
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build DFMProbe.dylib
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          mkdir -p plainprobe/out
+          clang -arch arm64 -arch arm64e -miphoneos-version-min=14.0 \
+            -isysroot "$SDK" -dynamiclib -fobjc-arc -O2 \
+            -framework Foundation \
+            -o plainprobe/out/DFMProbe.dylib plainprobe/DFMProbe.m
+          lipo -info plainprobe/out/DFMProbe.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DFMProbe-dylib
+          path: plainprobe/out/DFMProbe.dylib
