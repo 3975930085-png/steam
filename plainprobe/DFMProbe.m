@@ -19,6 +19,7 @@
 static FILE *g_log = NULL;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static __thread int g_busy = 0;
+static int g_ready = 0;   /* ObjC/NSLog only after our constructor has run */
 
 static void probe_log(const char *fmt, ...) {
     if (g_busy) return;
@@ -31,7 +32,7 @@ static void probe_log(const char *fmt, ...) {
     pthread_mutex_lock(&g_lock);
     if (g_log) { fprintf(g_log, "%s\n", buf); fflush(g_log); }
     pthread_mutex_unlock(&g_lock);
-    NSLog(@"[DFMProbe] %s", buf);
+    if (g_ready) NSLog(@"[DFMProbe] %s", buf);
     g_busy = 0;
 }
 
@@ -41,10 +42,25 @@ static ssize_t (*real_send)(int, const void *, size_t, int);
 static ssize_t (*real_recv)(int, void *, size_t, int);
 
 static void resolve_reals(void) {
-    if (!real_getaddrinfo) real_getaddrinfo = dlsym(RTLD_NEXT, "getaddrinfo");
-    if (!real_connect)     real_connect     = dlsym(RTLD_NEXT, "connect");
-    if (!real_send)        real_send        = dlsym(RTLD_NEXT, "send");
-    if (!real_recv)        real_recv        = dlsym(RTLD_NEXT, "recv");
+    /* On Apple platforms dyld does NOT interpose the interposing image itself,
+       so the plain symbol is the original. dlsym(RTLD_NEXT) can be NULL under a
+       flat namespace; fall back to the plain symbol in that case. */
+    if (!real_getaddrinfo) {
+        real_getaddrinfo = dlsym(RTLD_NEXT, "getaddrinfo");
+        if (!real_getaddrinfo) real_getaddrinfo = getaddrinfo;
+    }
+    if (!real_connect) {
+        real_connect = dlsym(RTLD_NEXT, "connect");
+        if (!real_connect) real_connect = connect;
+    }
+    if (!real_send) {
+        real_send = dlsym(RTLD_NEXT, "send");
+        if (!real_send) real_send = send;
+    }
+    if (!real_recv) {
+        real_recv = dlsym(RTLD_NEXT, "recv");
+        if (!real_recv) real_recv = recv;
+    }
 }
 
 static uint32_t be32(const unsigned char *p) {
@@ -122,6 +138,7 @@ static void dfm_probe_init(void) {
             NSString *path = [docs stringByAppendingPathComponent:@"dfm_probe.log"];
             g_log = fopen(path.fileSystemRepresentation, "a");
         }
+        g_ready = 1;
         probe_log("loaded pid=%d bundle=%s home=%s", getpid(),
                   bid ? bid.UTF8String : "(nil)", home ? home.UTF8String : "(nil)");
     }
